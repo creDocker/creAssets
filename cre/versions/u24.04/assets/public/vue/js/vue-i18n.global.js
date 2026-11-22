@@ -1,5 +1,5 @@
 /*!
-  * vue-i18n v11.4.20
+  * vue-i18n v11.4.23
   * (c) 2026 kazuya kawaguchi
   * Released under the MIT License.
   */
@@ -334,6 +334,169 @@ var VueI18n = (function (exports, Vue) {
       const valueQuote = quote || '';
       return `${name}=${valueQuote}${sanitizeAttributeValue(attrName, value)}${valueQuote}`;
   }
+  const HTML = 0;
+  const SVG = 1;
+  const MATHML = 2;
+  // Elements that have no end tag, and elements that the HTML parser does not open in the body
+  const notOpenedElementPattern = /^(?:area|base|basefont|bgsound|br|col|embed|frame|hr|image|img|input|keygen|link|meta|param|source|track|wbr|html|head|body|frameset)$/;
+  // Start tags that end SVG and MathML content (and `<font>` with `color`, `face` or `size`)
+  const breakoutElementPattern = /^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)$/;
+  // Start tags that close an open `<p>`, and the elements that they do not close a `<p>` through
+  const paragraphClosingElementPattern = /^(?:address|article|aside|blockquote|center|details|dialog|dir|div|dl|fieldset|figcaption|figure|footer|header|hgroup|main|menu|nav|ol|p|search|section|summary|ul|h[1-6]|pre|listing|form|li|dd|dt|plaintext|table|hr|xmp)$/;
+  const buttonScopeElementPattern = /^(?:applet|caption|html|table|td|th|marquee|object|template|button)$/;
+  const svgIntegrationPattern = /^(?:foreignobject|desc|title)$/;
+  // The names of SVG and MathML integration points (except `title`, whose content is text in HTML). Read with the
+  // HTML rules, they are unknown HTML elements, and their start tags become text: if the browser closed such an
+  // element early (for example, `<button>` of the translation closes the `<button>` that the translation is
+  // rendered in), its end tag would close an integration point of the page, and the rest of the page would be read
+  // as SVG or MathML
+  const integrationNamePattern = /^(?:foreignobject|desc|mi|mo|mn|ms|mtext|annotation-xml)$/;
+  const mathmlIntegrationPattern = /^(?:mi|mo|mn|ms|mtext)$/;
+  const htmlEncodingPattern = /^(?:text\/html|application\/xhtml\+xml)$/i;
+  function asciiLowercase(text) {
+      return text.replace(/[A-Z]+/g, upper => upper.toLowerCase());
+  }
+  // Whether a start tag is read with the rules of SVG and MathML content, rather than with the HTML rules
+  function isForeignContext(top, name) {
+      return (!!top &&
+          top.namespace !== HTML &&
+          (!top.integration ||
+              (mathmlIntegrationPattern.test(top.name) &&
+                  (name === 'mglyph' || name === 'malignmark'))) &&
+          !(top.name === 'annotation-xml' && name === 'svg'));
+  }
+  function isBreakout(name, attributes) {
+      return (breakoutElementPattern.test(name) ||
+          (name === 'font' &&
+              (attributes.has('color') ||
+                  attributes.has('face') ||
+                  attributes.has('size'))));
+  }
+  // Pop the elements down to `length`, and return their end tags (innermost first).
+  // A `<form>` becomes text instead: in a form of the page, browsers ignore the `<form>`,
+  // and `</form>` would close the form of the page
+  function closeDownTo(stack, length, parts) {
+      let endTags = '';
+      for (let index = stack.length - 1; index >= length; index--) {
+          const element = stack[index];
+          if (element.namespace === HTML && element.name === 'form') {
+              parts[element.part] = escapeLessThan(parts[element.part]);
+          }
+          else {
+              endTags += `</${element.name}>`;
+          }
+      }
+      stack.length = length;
+      return endTags;
+  }
+  // Pop SVG and MathML elements down to an HTML element or an integration point, as the tree builder does,
+  // and return their end tags
+  function closeForeign(stack, parts) {
+      let length = stack.length;
+      while (length > 0 &&
+          stack[length - 1].namespace !== HTML &&
+          !stack[length - 1].integration) {
+          length--;
+      }
+      return closeDownTo(stack, length, parts);
+  }
+  /**
+   * Open an element for a start tag, as the tree builder does
+   *
+   * @returns The end tags to write before the start tag: the SVG and MathML elements that it ends, and a `<p>`
+   * of the translation that it closes, with the elements in the `<p>` (so that no formatting element in it is
+   * made again after it), or `undefined` when the start tag becomes text
+   */
+  function openElement(stack, parts, name, attributes, selfClosing) {
+      // the start tag is written after the end tags
+      const part = parts.length + 1;
+      let endTags = '';
+      const top = stack[stack.length - 1];
+      if (isForeignContext(top, name)) {
+          if (!isBreakout(name, attributes)) {
+              if (!selfClosing) {
+                  stack.push({
+                      name,
+                      namespace: top.namespace,
+                      integration: top.namespace === SVG
+                          ? svgIntegrationPattern.test(name)
+                          : mathmlIntegrationPattern.test(name) ||
+                              (name === 'annotation-xml' &&
+                                  htmlEncodingPattern.test((attributes.get('encoding') || '').replace(numericCharacterReferencePattern, decodeNumericCharacterReference))),
+                      part
+                  });
+              }
+              return endTags;
+          }
+          endTags = closeForeign(stack, parts);
+      }
+      if (paragraphClosingElementPattern.test(name)) {
+          for (let index = stack.length - 1; index >= 0; index--) {
+              const element = stack[index];
+              if (element.namespace === HTML
+                  ? buttonScopeElementPattern.test(element.name)
+                  : element.integration) {
+                  break;
+              }
+              if (element.namespace === HTML && element.name === 'p') {
+                  endTags += closeDownTo(stack, index, parts);
+                  break;
+              }
+          }
+      }
+      if (integrationNamePattern.test(name)) {
+          return;
+      }
+      if (name === 'svg' || name === 'math') {
+          if (!selfClosing) {
+              stack.push({
+                  name,
+                  namespace: name === 'svg' ? SVG : MATHML,
+                  integration: false,
+                  part
+              });
+          }
+      }
+      else if (!notOpenedElementPattern.test(name)) {
+          // HTML elements ignore `/>`
+          stack.push({ name, namespace: HTML, integration: false, part });
+      }
+      return endTags;
+  }
+  /**
+   * Close the element of an end tag: an SVG or MathML element with the same name above the innermost HTML
+   * element, or else an HTML element with the same name
+   *
+   * @returns The end tags to write before the end tag (of the elements in the closed element), or `undefined`
+   * when the end tag closes nothing in the translation, and is removed
+   */
+  function closeElement(stack, parts, name) {
+      let endTags = '';
+      if (name === 'p' || name === 'br') {
+          // they end SVG and MathML content
+          endTags = closeForeign(stack, parts);
+      }
+      let index = stack.length - 1;
+      while (index >= 0 &&
+          stack[index].namespace !== HTML &&
+          stack[index].name !== name) {
+          index--;
+      }
+      if (index >= 0 && stack[index].namespace !== HTML) ;
+      else {
+          while (index >= 0 &&
+              !(stack[index].namespace === HTML && stack[index].name === name)) {
+              index--;
+          }
+      }
+      if (index < 0) {
+          // browsers read `</br>` as `<br>`, and `</p>` without an open `<p>` as `<p></p>`
+          return name === 'br' || name === 'p' ? endTags : undefined;
+      }
+      endTags += closeDownTo(stack, index + 1, parts);
+      stack.length = index;
+      return endTags;
+  }
   /**
    * Read a tag with the rules of the HTML tokenizer.
    * A start tag is written again with its attributes sanitized, and an end tag is kept as it is
@@ -341,7 +504,8 @@ var VueI18n = (function (exports, Vue) {
    * @param html - The HTML
    * @param start - The index of `<`
    * @param neutralized - What has been neutralized
-   * @returns The tag, the tag name, and the index after the tag (-1 when the tag is not closed),
+   * @returns The tag, the tag name, the index after the tag (-1 when the tag is not closed),
+   * whether the start tag is self-closing (`/>`), and the attributes of the start tag,
    * or `undefined` when `<` does not start a tag
    */
   function readTag(html, start, neutralized) {
@@ -352,6 +516,7 @@ var VueI18n = (function (exports, Vue) {
       }
       const [, slash, tagName] = tagStart;
       let tag = tagStart[0];
+      const attributes = new Map();
       let step;
       tagStepPattern.lastIndex = tagStartPattern.lastIndex;
       while ((step = tagStepPattern.exec(html))) {
@@ -359,17 +524,27 @@ var VueI18n = (function (exports, Vue) {
           if (close) {
               const end = tagStepPattern.lastIndex;
               // browsers ignore the attributes of end tags
-              return [slash ? html.slice(start, end) : tag + raw, tagName, end];
+              return [
+                  slash ? html.slice(start, end) : tag + raw,
+                  tagName,
+                  end,
+                  !slash && separator.endsWith('/'),
+                  attributes
+              ];
           }
           if (quote && !closingQuote) {
               break;
           }
           if (!slash) {
               const value = quote ? quotedValue : unquotedValue;
+              const name = asciiLowercase(attrName);
+              if (!attributes.has(name)) {
+                  attributes.set(name, value || '');
+              }
               tag += separator + serializeAttribute(attrName, value, quote, neutralized);
           }
       }
-      return [tag, tagName, -1];
+      return [tag, tagName, -1, false, attributes];
   }
   /**
    * Find the end tag of an element whose content is text, as the HTML tokenizer does:
@@ -394,57 +569,79 @@ var VueI18n = (function (exports, Vue) {
    * where each tag and each attribute starts and ends, and every attribute of every start tag is checked.
    * What is still open at the end of the string (a tag, a comment, or an element whose content is text,
    * like `<textarea>`) becomes text: on the server (SSR), the rest of the page follows the translation,
-   * and it would be read as a part of what is open
+   * and it would be read as a part of what is open.
+   * For the same reason, the elements are followed as the tree builder of browsers opens and closes them,
+   * including SVG and MathML: an end tag that closes no element of the translation is removed, the elements
+   * in the element that an end tag closes are closed before it, and the elements still open at the end are
+   * closed. A `<form>` that the translation does not close becomes text, because browsers ignore it in a form
+   * of the page, and `</form>` would close that form
    *
    * @param html - The translated HTML
    * @returns The sanitized HTML
    */
   function sanitizeTranslatedHtml(html) {
       const neutralized = {};
-      let result = '';
+      const parts = [];
+      const stack = [];
       let index = 0;
       let lessThan;
       while ((lessThan = html.indexOf('<', index)) !== -1) {
-          result += html.slice(index, lessThan);
+          parts.push(html.slice(index, lessThan));
           index = lessThan + 1;
           const read = readTag(html, lessThan, neutralized);
           if (read) {
-              const [tag, tagName, end] = read;
+              const [tag, tagName, end, selfClosing, attributes] = read;
               if (end === -1) {
                   neutralized.unclosed = true;
-                  result += escapeLessThan(html.slice(lessThan));
+                  parts.push(escapeLessThan(html.slice(lessThan)));
                   index = html.length;
                   break;
               }
               index = end;
               if (tag[1] === '/') {
-                  result += tag;
+                  const endTags = closeElement(stack, parts, asciiLowercase(tagName));
+                  if (endTags === undefined) {
+                      neutralized.closed = true;
+                  }
+                  else {
+                      if (endTags) {
+                          neutralized.closed = true;
+                      }
+                      parts.push(endTags + tag);
+                  }
               }
               else if (dangerousElementPattern.test(tagName)) {
                   // the start tag becomes text
                   neutralized.element = true;
-                  result += escapeLessThan(tag);
-              }
-              else if (textContentElementPattern.test(tagName)) {
-                  const contentEnd = findTextContentEnd(html, end, tagName);
-                  if (contentEnd === -1) {
-                      // the start tag becomes text, and the content is read as HTML, as browsers do then
-                      neutralized.unclosed = true;
-                      result += escapeLessThan(tag);
-                  }
-                  else {
-                      result += tag + escapeLessThan(html.slice(end, contentEnd));
-                      index = contentEnd;
-                  }
+                  parts.push(escapeLessThan(tag));
               }
               else {
-                  result += tag;
+                  let content = '';
+                  if (textContentElementPattern.test(tagName)) {
+                      const contentEnd = findTextContentEnd(html, end, tagName);
+                      if (contentEnd === -1) {
+                          // the start tag becomes text, and the content is read as HTML, as browsers do then
+                          neutralized.unclosed = true;
+                          parts.push(escapeLessThan(tag));
+                          continue;
+                      }
+                      content = escapeLessThan(html.slice(end, contentEnd));
+                      index = contentEnd;
+                  }
+                  const endTags = openElement(stack, parts, asciiLowercase(tagName), attributes, selfClosing);
+                  if (endTags === undefined) {
+                      neutralized.closed = true;
+                      parts.push(escapeLessThan(tag) + content);
+                  }
+                  else {
+                      parts.push(endTags, tag + content);
+                  }
               }
               continue;
           }
           commentPattern.lastIndex = lessThan;
           if (commentPattern.test(html)) {
-              result += html.slice(lessThan, commentPattern.lastIndex);
+              parts.push(html.slice(lessThan, commentPattern.lastIndex));
               index = commentPattern.lastIndex;
               continue;
           }
@@ -452,9 +649,21 @@ var VueI18n = (function (exports, Vue) {
               neutralized.unclosed = true;
           }
           // `<!DOCTYPE`, `<![CDATA[`, `<?`, `</` without a tag name, `<` at the end and any other `<` become text
-          result += '&lt;';
+          parts.push('&lt;');
       }
-      result += html.slice(index);
+      parts.push(html.slice(index));
+      // close the elements that are still open
+      for (let open = stack.length - 1; open >= 0; open--) {
+          const element = stack[open];
+          neutralized.closed = true;
+          if (element.namespace === HTML && element.name === 'form') {
+              // the browser ignores `<form>` in a form of the page, and `</form>` would close that form
+              parts[element.part] = escapeLessThan(parts[element.part]);
+          }
+          else {
+              parts.push(`</${element.name}>`);
+          }
+      }
       {
           if (neutralized.eventHandler) {
               warn('Potentially dangerous event handlers detected in translation. ' +
@@ -472,8 +681,12 @@ var VueI18n = (function (exports, Vue) {
               warn('Unclosed tag, comment or element (such as <textarea>) detected in translation. ' +
                   'Consider closing it in your translation messages.');
           }
+          if (neutralized.closed) {
+              warn('Unclosed or misnested elements detected in translation. ' +
+                  'Consider closing every element in the right order in your translation messages.');
+          }
       }
-      return result;
+      return parts.join('');
   }
 
   /**
@@ -2850,7 +3063,7 @@ var VueI18n = (function (exports, Vue) {
    * Intlify core-base version
    * @internal
    */
-  const VERSION$1 = '11.4.20';
+  const VERSION$1 = '11.4.23';
   const NOT_REOSLVED = -1;
   const DEFAULT_LOCALE = 'en-US';
   const MISSING_RESOLVE_VALUE = '';
@@ -3623,7 +3836,7 @@ var VueI18n = (function (exports, Vue) {
           return format;
       }
       // evaluate message with context
-      const ctxOptions = getMessageContextOptions(context, targetLocale, message, options);
+      const ctxOptions = getMessageContextOptions(context, targetLocale, message, options, escapeParameter);
       const msgContext = createMessageContext(ctxOptions);
       const messaged = evaluateMessage(context, msg, msgContext);
       // if use post translation option, proceed it with handler
@@ -3659,6 +3872,8 @@ var VueI18n = (function (exports, Vue) {
       }
       return ret;
   }
+  // values that are not strings, such as arrays and objects, are kept here,
+  // and their text is escaped when they are interpolated (see `resolveProcessor()`)
   function escapeParams(options) {
       // a call can pass both list and named values, so escape each of them
       if (isArray(options.list)) {
@@ -3674,6 +3889,20 @@ var VueI18n = (function (exports, Vue) {
           }
           options.named = named;
       }
+  }
+  // strings have been escaped by `escapeParams()`. other values are turned into text here,
+  // with `JSON.stringify()` for arrays and plain objects and `String()` for the rest, so escape that text
+  function interpolateEscaped(value) {
+      return isString(value) ? value : escapeHtml(toDisplayString(value));
+  }
+  function resolveProcessor(processor, escapeParameter) {
+      // keep a processor that interpolates values by itself, such as the one of `<i18n-t>`, which renders VNodes
+      if (!escapeParameter || isFunction(processor?.interpolate)) {
+          return processor;
+      }
+      return assign({}, processor, {
+          interpolate: interpolateEscaped
+      });
   }
   function resolveMessageFormat(context, key, locale, fallbackLocale, fallbackWarn, missingWarn) {
       const { messages, onWarn, messageResolver: resolveValue, localeFallbacker } = context;
@@ -3914,7 +4143,7 @@ var VueI18n = (function (exports, Vue) {
           }
       }
   }
-  function getMessageContextOptions(context, locale, message, options) {
+  function getMessageContextOptions(context, locale, message, options, escapeParameter) {
       const { modifiers, pluralRules, messageResolver: resolveValue, fallbackLocale, fallbackWarn, missingWarn, fallbackContext } = context;
       const resolveMessage = (key, useLinked) => {
           let val = resolveValue(message, key);
@@ -3948,8 +4177,9 @@ var VueI18n = (function (exports, Vue) {
           pluralRules,
           messages: resolveMessage
       };
-      if (context.processor) {
-          ctxOptions.processor = context.processor;
+      const processor = resolveProcessor(context.processor, escapeParameter);
+      if (processor) {
+          ctxOptions.processor = processor;
       }
       if (options.list) {
           ctxOptions.list = options.list;
@@ -3971,7 +4201,7 @@ var VueI18n = (function (exports, Vue) {
    *
    * @VueI18nGeneral
    */
-  const VERSION = '11.4.20';
+  const VERSION = '11.4.23';
   /**
    * This is only called development env
    * istanbul-ignore-next
@@ -4244,6 +4474,34 @@ var VueI18n = (function (exports, Vue) {
               return Vue__namespace[key];
           }
           return Vue.getCurrentInstance();
+      }
+  }
+  /**
+   * Get the effect scope of a component instance.
+   *
+   * Every component instance has one, but it is not in the published types of Vue.
+   */
+  function getInstanceScope(instance) {
+      return instance.scope;
+  }
+  /**
+   * Run `fn` when the effect scope of a component instance stops.
+   *
+   * Vue stops this scope when it unmounts the component, and also when
+   * `<Suspense>` discards a pending branch. In the second case, Vue drops the
+   * post-render jobs of the branch, so `onUnmounted` hooks never run.
+   *
+   * If the scope has already stopped, `fn` runs right away. This happens when
+   * `<Suspense>` discards a component while its async `setup()` is waiting,
+   * and the `setup()` continues after the `await`.
+   */
+  function onInstanceScopeDispose(instance, fn) {
+      const scope = getInstanceScope(instance);
+      if (scope.active) {
+          scope.run(() => Vue.onScopeDispose(fn));
+      }
+      else {
+          fn();
       }
   }
   /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -5744,6 +6002,18 @@ var VueI18n = (function (exports, Vue) {
               this.$n = (...args) => this.$i18n.n(...args);
               this.$tm = (key) => this.$i18n.tm(key);
               i18n.__setInstance(instance, this.$i18n);
+              // Clean up also when the effect scope of the component stops.
+              // `<Suspense>` stops the scope of a component in a discarded pending
+              // branch, but drops its `unmounted` hooks (#2795).
+              const vueI18n = this.$i18n;
+              onInstanceScopeDispose(instance, () => {
+                  if (vueI18n.__disposer) {
+                      vueI18n.__disposer();
+                      delete vueI18n.__disposer;
+                      delete vueI18n.__extender;
+                  }
+                  i18n.__deleteInstance(instance);
+              });
           },
           mounted() {
               /* istanbul ignore if */
@@ -6120,9 +6390,15 @@ var VueI18n = (function (exports, Vue) {
       const register = (el, binding) => {
           const [textContent, composer] = _process(binding);
           if (inBrowser) {
-              el.__i18nWatcher = Vue.watch(composer.locale, () => {
-                  binding.instance && binding.instance.$forceUpdate();
-              });
+              // Create the watcher in the effect scope of the component, so that it
+              // also stops when `<Suspense>` discards a pending branch and drops the
+              // `unmounted` hook of this directive (#2795).
+              const scope = getInstanceScope(binding.instance.$);
+              if (scope.active) {
+                  el.__i18nWatcher = scope.run(() => Vue.watch(composer.locale, () => {
+                      binding.instance && binding.instance.$forceUpdate();
+                  }));
+              }
           }
           el.__composer = composer;
           el.textContent = textContent;
@@ -6424,8 +6700,8 @@ var VueI18n = (function (exports, Vue) {
               composer[DisposeSymbol] =
                   i18nInternal.__composerExtend(composer);
           }
-          setupLifeCycle(i18nInternal, instance, composer);
           i18nInternal.__setInstance(instance, composer);
+          setupLifeCycle(i18nInternal, instance, composer);
       }
       else {
           if (scope === 'local') {
@@ -6529,7 +6805,10 @@ var VueI18n = (function (exports, Vue) {
               emitter.on('*', addTimelineEvent);
           }
       }, target);
-      Vue.onUnmounted(() => {
+      // Clean up when the effect scope of the component stops, instead of in
+      // `onUnmounted`. `<Suspense>` stops the scope of a component in a discarded
+      // pending branch, but drops its `onUnmounted` hooks (#2795).
+      onInstanceScopeDispose(target, () => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const _composer = composer;
           // remove composer instance from DOM for intlify-devtools
@@ -6545,7 +6824,7 @@ var VueI18n = (function (exports, Vue) {
               dispose();
               delete _composer[DisposeSymbol];
           }
-      }, target);
+      });
   }
   const globalExportProps = [
       'locale',
