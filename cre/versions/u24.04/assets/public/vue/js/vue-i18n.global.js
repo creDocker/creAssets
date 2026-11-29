@@ -1,5 +1,5 @@
 /*!
-  * vue-i18n v11.4.23
+  * vue-i18n v11.4.24
   * (c) 2026 kazuya kawaguchi
   * Released under the MIT License.
   */
@@ -2612,7 +2612,7 @@ var VueI18n = (function (exports, Vue) {
    *
    * Basically, the chain consists of `start` plus the specified fallback: for a string or array `fallbackLocale`, the value as specified in the props is used; for a map `fallbackLocale`, the map's **keys** are used and the `default` key is skipped since it is not a locale name.
    *
-   * @param ctx - A {@link CoreContext | context}
+   * @param ctx - A context
    * @param fallback - A {@link FallbackLocale | fallback locale}
    * @param start - A starting {@link Locale | locale}
    *
@@ -2642,7 +2642,7 @@ var VueI18n = (function (exports, Vue) {
    * Chains are cached per fallback identity. If you mutate an object or array fallback in place,
    * pass a new object or array instead so that the chain is recomputed.
    *
-   * @param ctx - A {@link CoreContext | context}
+   * @param ctx - A context
    * @param fallback - A {@link FallbackLocale | fallback locale}
    * @param start - A starting {@link Locale | locale}
    *
@@ -3014,10 +3014,7 @@ var VueI18n = (function (exports, Vue) {
           if (!isObject(last)) {
               return null;
           }
-          if (!hasOwn(last, key)) {
-              return null;
-          }
-          const val = last[key];
+          const val = getOwn(last, key);
           if (val === undefined) {
               return null;
           }
@@ -3063,7 +3060,7 @@ var VueI18n = (function (exports, Vue) {
    * Intlify core-base version
    * @internal
    */
-  const VERSION$1 = '11.4.23';
+  const VERSION$1 = '11.4.24';
   const NOT_REOSLVED = -1;
   const DEFAULT_LOCALE = 'en-US';
   const MISSING_RESOLVE_VALUE = '';
@@ -4201,7 +4198,7 @@ var VueI18n = (function (exports, Vue) {
    *
    * @VueI18nGeneral
    */
-  const VERSION = '11.4.23';
+  const VERSION = '11.4.24';
   /**
    * This is only called development env
    * istanbul-ignore-next
@@ -6562,7 +6559,7 @@ var VueI18n = (function (exports, Vue) {
                   unmountApp();
               };
               // setup vue-devtools plugin
-              {
+              if (inBrowser) {
                   // do not wait for the devtools: a Vue plugin installs synchronously, and the devtools call
                   // the setup only when they are open, so the setup may never finish
                   enableDevTools(app, i18n)

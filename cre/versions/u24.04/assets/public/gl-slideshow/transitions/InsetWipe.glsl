@@ -2,6 +2,7 @@
 // License: MIT
 // Description: A rectangle anchored in a corner, on an edge or in the center grows until the incoming image fills the frame, revealing it in place without scaling it; in reverse, the outgoing image shrinks into the rectangle
 // Tags: wipe, shape, box
+// Preview: 0.5
 
 // @param Where the rectangle grows from: (0, 0) bottom left, (1, 1) top right, (0.5, 0) middle of the bottom edge, (0.5, 0.5) center
 uniform vec2 anchor; // = vec2(1.0, 1.0)
@@ -14,7 +15,6 @@ uniform vec4 borderColor; // = vec4(1.0, 1.0, 1.0, 1.0)
 // @param The outgoing image shrinks into the rectangle instead, toward the anchor
 uniform bool reverse; // = false
 
-// half width of the antialiased edge, in frame heights
 const float AA = 0.001;
 
 vec4 premultiplied(vec4 c) {
@@ -24,8 +24,6 @@ vec4 premultiplied(vec4 c) {
 vec4 transition(vec2 uv) {
   vec4 a = getFromColor(uv);
   vec4 b = getToColor(uv);
-  if (progress <= 0.0) return a;
-  if (progress >= 1.0) return b;
 
   vec2 an = clamp(anchor, 0.0, 1.0);
   vec2 sq = vec2(ratio, 1.0);
@@ -44,7 +42,6 @@ vec4 transition(vec2 uv) {
   // signed distance to the rectangle's edge, square-cornered, < 0 inside
   float e = max(d.x - size.x, d.y - size.y);
 
-  // the rectangle shows the incoming image, or the outgoing one in reverse
   vec4 inside = reverse ? a : b;
   vec4 c = premultiplied(reverse ? b : a);
   if (bw > 0.0) {
