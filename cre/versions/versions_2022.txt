@@ -25,5 +25,5 @@ creBuild 	 2026.10
   
   │ ├─┬ @element-plus/icons-vue@2.3.2
 ├─┬ primevue@5.0.6
-│ ├─┬ @primeicons/vue@8.0.2
-├── vue@3.5.46
+│ ├─┬ @primeicons/vue@8.1.0
+├── vue@3.5.47
