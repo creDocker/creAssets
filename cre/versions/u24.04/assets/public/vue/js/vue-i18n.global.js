@@ -1,5 +1,5 @@
 /*!
-  * vue-i18n v11.4.24
+  * vue-i18n v11.4.25
   * (c) 2026 kazuya kawaguchi
   * Released under the MIT License.
   */
@@ -2456,14 +2456,31 @@ var VueI18n = (function (exports, Vue) {
       }
   }
 
+  // a symbol and not a string key, which would be read through `Object.prototype` (CVE-2024-52809)
+  const StaticMessageSymbol = 
+  /* #__PURE__*/ Symbol('__staticMessage');
+
   const WARN_MESSAGE = `Detected HTML in '{source}' message. Recommend not using HTML messages to avoid XSS.`;
   function checkHtmlMessage(source, warnHtmlMessage) {
       if (warnHtmlMessage && detectHtmlTag(source)) {
           warn(format$1(WARN_MESSAGE, { source }));
       }
   }
-  const defaultOnCacheKey = (message) => message;
   let compileCache = create();
+  // keyed by the message source itself, a key derived from it has to be built and hashed again on every lookup
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let sourceCompileCache = new Map();
+  // `translate` returns the text of a message without placeholders, plurals or linked messages as is
+  function markStaticMessage(msg, ast) {
+      const body = resolveBody(ast);
+      if (body != null && resolveType(body) !== 1 /* NodeTypes.Plural */) {
+          const text = resolveStatic(body);
+          if (isString(text)) {
+              msg[StaticMessageSymbol] = text;
+          }
+      }
+      return msg;
+  }
   function baseCompile(message, options = {}) {
       // error detecting on compile
       let detectError = false;
@@ -2484,9 +2501,7 @@ var VueI18n = (function (exports, Vue) {
               : true;
           checkHtmlMessage(message, warnHtmlMessage);
           // check caches
-          const onCacheKey = context.onCacheKey || defaultOnCacheKey;
-          const cacheKey = onCacheKey(message);
-          const cached = compileCache[cacheKey];
+          const cached = sourceCompileCache.get(message);
           if (cached) {
               return cached;
           }
@@ -2499,7 +2514,10 @@ var VueI18n = (function (exports, Vue) {
           // compose message function from AST
           const msg = format(ast);
           // if occurred compile error, don't cache
-          return !detectError ? (compileCache[cacheKey] = msg) : msg;
+          if (!detectError) {
+              sourceCompileCache.set(message, markStaticMessage(msg, ast));
+          }
+          return msg;
       }
       else {
           // the message compiler is not included in this build (e.g. the runtime-only builds), so return a string message as is
@@ -2518,7 +2536,7 @@ var VueI18n = (function (exports, Vue) {
                   return cached;
               }
               // compose message function from message (AST)
-              return (compileCache[cacheKey] = format(message));
+              return (compileCache[cacheKey] = markStaticMessage(format(message), message));
           }
           else {
               return format(message);
@@ -3060,7 +3078,7 @@ var VueI18n = (function (exports, Vue) {
    * Intlify core-base version
    * @internal
    */
-  const VERSION$1 = '11.4.24';
+  const VERSION$1 = '11.4.25';
   const NOT_REOSLVED = -1;
   const DEFAULT_LOCALE = 'en-US';
   const MISSING_RESOLVE_VALUE = '';
@@ -3832,10 +3850,15 @@ var VueI18n = (function (exports, Vue) {
       if (occurred) {
           return format;
       }
+      // a static message is its own translation, it only needs a message context when a processor has to see it
+      const staticMessage = context.processor == null
+          ? msg[StaticMessageSymbol]
+          : undefined;
       // evaluate message with context
-      const ctxOptions = getMessageContextOptions(context, targetLocale, message, options, escapeParameter);
-      const msgContext = createMessageContext(ctxOptions);
-      const messaged = evaluateMessage(context, msg, msgContext);
+      const msgContext = staticMessage === undefined
+          ? createMessageContext(getMessageContextOptions(context, targetLocale, message, options, escapeParameter))
+          : undefined;
+      const messaged = evaluateMessage(context, msg, msgContext, staticMessage);
       // if use post translation option, proceed it with handler
       let ret = postTranslation
           ? postTranslation(messaged, key)
@@ -4030,7 +4053,7 @@ var VueI18n = (function (exports, Vue) {
       msg.source = format;
       return msg;
   }
-  function evaluateMessage(context, msg, msgCtx) {
+  function evaluateMessage(context, msg, msgCtx, staticMessage) {
       // for vue-devtools timeline event
       const emitter = context.__v_emitter
           ;
@@ -4043,7 +4066,9 @@ var VueI18n = (function (exports, Vue) {
           endTag = 'intlify-message-evaluation-end';
           mark && mark(startTag);
       }
-      const messaged = msg(msgCtx);
+      const messaged = msgCtx
+          ? msg(msgCtx)
+          : staticMessage;
       // for vue-devtools timeline event
       if (inBrowser && emitter) {
           const end = window.performance.now();
@@ -4198,7 +4223,7 @@ var VueI18n = (function (exports, Vue) {
    *
    * @VueI18nGeneral
    */
-  const VERSION = '11.4.24';
+  const VERSION = '11.4.25';
   /**
    * This is only called development env
    * istanbul-ignore-next
