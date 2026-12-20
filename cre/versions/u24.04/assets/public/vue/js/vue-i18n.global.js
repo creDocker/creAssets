@@ -1,5 +1,5 @@
 /*!
-* vue-i18n v11.5.0
+* vue-i18n v11.5.2
 * (c) 2026 kazuya kawaguchi
 * Released under the MIT License.
 */
@@ -2058,8 +2058,13 @@ var VueI18n = (function(exports, vue) {
 	* @remarks
 	* A fallback locale function implemented with a fallback chain algorithm. It's used in VueI18n as default.
 	*
-	* Chains are cached per fallback identity. If you mutate an object or array fallback in place,
-	* pass a new object or array instead so that the chain is recomputed.
+	* For the implicit fallback, the chain has the locale and then its parts, from the longest one:
+	* `de-DE-bavarian` falls back to `de-DE` and `de`. The parts that have more than 32 subtags or more
+	* than 256 characters are skipped, so that a long locale does not make a long chain.
+	*
+	* Chains are cached per fallback identity, for up to 1000 start locales of each fallback. The chain of
+	* a start locale over the limits above is not cached. If you mutate an object or array fallback in
+	* place, pass a new object or array instead so that the chain is recomputed.
 	*
 	* @param ctx - A context
 	* @param fallback - A {@link FallbackLocale | fallback locale}
@@ -2098,8 +2103,20 @@ var VueI18n = (function(exports, vue) {
 		const defaults = isArray(fallback) || !isPlainObject(fallback) ? fallback : fallback["default"] ? fallback["default"] : null;
 		block = isString(defaults) ? [defaults] : defaults;
 		if (isArray(block)) appendBlockToChain(chain, block, false);
-		chains.set(startLocale, chain);
+		if (isWithinLocaleChainLimits(startLocale)) {
+			if (chains.size >= LOCALE_CHAIN_CACHE_SIZE) chains.delete(chains.keys().next().value);
+			chains.set(startLocale, chain);
+		}
 		return chain;
+	}
+	const LOCALE_CHAIN_MAX_SUBTAGS = 32;
+	const LOCALE_CHAIN_MAX_LENGTH = 256;
+	const LOCALE_CHAIN_CACHE_SIZE = 1e3;
+	function isWithinLocaleChainLimits(locale) {
+		if (locale.length > LOCALE_CHAIN_MAX_LENGTH) return false;
+		let subtags = 1;
+		for (let i = locale.indexOf("-"); i !== -1; i = locale.indexOf("-", i + 1)) subtags++;
+		return subtags <= LOCALE_CHAIN_MAX_SUBTAGS;
 	}
 	function appendBlockToChain(chain, block, blocks) {
 		let follow = true;
@@ -2110,12 +2127,11 @@ var VueI18n = (function(exports, vue) {
 		return follow;
 	}
 	function appendLocaleToChain(chain, locale, blocks) {
-		let follow;
-		const tokens = locale.split("-");
-		do {
-			follow = appendItemToChain(chain, tokens.join("-"), blocks);
-			tokens.splice(-1, 1);
-		} while (tokens.length && follow === true);
+		let follow = appendItemToChain(chain, locale, blocks);
+		if (follow !== true) return follow;
+		const ends = [];
+		for (let i = locale.indexOf("-"); i !== -1 && i <= LOCALE_CHAIN_MAX_LENGTH && ends.length < LOCALE_CHAIN_MAX_SUBTAGS; i = locale.indexOf("-", i + 1)) ends.push(i);
+		for (let i = ends.length - 1; i >= 0 && follow === true; i--) follow = appendItemToChain(chain, locale.slice(0, ends[i]), blocks);
 		return follow;
 	}
 	function appendItemToChain(chain, target, blocks) {
@@ -2405,7 +2421,7 @@ var VueI18n = (function(exports, vue) {
 	* Intlify core-base version
 	* @internal
 	*/
-	const VERSION$1 = "11.5.0";
+	const VERSION$1 = "11.5.2";
 	const NOT_REOSLVED = -1;
 	const DEFAULT_LOCALE = "en-US";
 	const MISSING_RESOLVE_VALUE = "";
@@ -2562,10 +2578,14 @@ var VueI18n = (function(exports, vue) {
 		if (ctx.fallbackContext) invalidateLocaleChainCache(ctx.fallbackContext, fallback);
 		ctx.localeFallbacker(ctx, fallback, locale);
 	}
+	function getFirstSubtag(locale) {
+		const end = locale.indexOf("-");
+		return end === -1 ? locale : locale.slice(0, end);
+	}
 	/** @internal */
 	function isAlmostSameLocale(locale, compareLocale) {
 		if (locale === compareLocale) return false;
-		return locale.split("-")[0] === compareLocale.split("-")[0];
+		return getFirstSubtag(locale) === getFirstSubtag(compareLocale);
 	}
 	/** @internal */
 	function isImplicitFallback(targetLocale, locales) {
@@ -2795,6 +2815,7 @@ var VueI18n = (function(exports, vue) {
 	const DEFAULT_MESSAGE_DATA_TYPE = "text";
 	const DEFAULT_NORMALIZE = (values) => values.length === 0 ? "" : join(values);
 	const DEFAULT_INTERPOLATE = toDisplayString;
+	const MAX_LINKED_DEPTH = 32;
 	function pluralDefault(choice, choicesLength) {
 		choice = Math.abs(choice);
 		if (choicesLength === 2) return choice === 1 ? 0 : 1;
@@ -2840,6 +2861,7 @@ var VueI18n = (function(exports, vue) {
 		const normalize = isFunction(options.processor?.normalize) ? options.processor.normalize : DEFAULT_NORMALIZE;
 		const interpolate = isFunction(options.processor?.interpolate) ? options.processor.interpolate : DEFAULT_INTERPOLATE;
 		const type = isString(options.processor?.type) ? options.processor.type : DEFAULT_MESSAGE_DATA_TYPE;
+		const linkedKeys = [];
 		const linked = (key, ...args) => {
 			const [arg1, arg2] = args;
 			let type = "text";
@@ -2853,7 +2875,17 @@ var VueI18n = (function(exports, vue) {
 				if (isString(arg1)) modifier = arg1 || modifier;
 				if (isString(arg2)) type = arg2 || type;
 			}
-			const ret = message(key, true)(ctx);
+			let ret;
+			const loop = linkedKeys.indexOf(key);
+			if (loop !== -1 || linkedKeys.length >= MAX_LINKED_DEPTH) warnOnce(loop !== -1 ? `Circular reference found in the linked messages: ` + [...linkedKeys.slice(loop), key].map((k) => `'${k}'`).join(" -> ") + `. So the linked message of '${key}' key is not resolved.` : `The linked messages are nested deeper than ${MAX_LINKED_DEPTH} levels, from '${linkedKeys[0]}' key. So the linked message of '${key}' key is not resolved.`);
+			else {
+				linkedKeys.push(key);
+				try {
+					ret = message(key, true)(ctx);
+				} finally {
+					linkedKeys.pop();
+				}
+			}
 			const resolved = ret === "" || ret === void 0 ? key : ret;
 			const msg = type === "vnode" && isArray(resolved) && modifier ? resolved[0] : resolved;
 			if (!modifier) return msg;
@@ -3181,7 +3213,7 @@ var VueI18n = (function(exports, vue) {
 	*
 	* @VueI18nGeneral
 	*/
-	const VERSION = "11.5.0";
+	const VERSION = "11.5.2";
 	/**
 	* This is only called development env
 	* istanbul-ignore-next
