@@ -49,6 +49,9 @@ RUN npm install jsts@2.9.3
 RUN npm install javascript.util
 RUN npm install d3 c3
 RUN npm install three
+
+RUN npm @dimforge/rapier3d
+
 RUN npm install @fortawesome/fontawesome-free
 #https://www.npmjs.com/package/@tweenjs/tween.js
 RUN npm install jspdf
