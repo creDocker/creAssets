@@ -51,8 +51,8 @@ RUN npm install d3 c3
 RUN npm install three
 
 #RUN npm install @dimforge/rapier3d
-RUN npm install rapier2d-deterministic-compat
-RUN npm install rapier3d-deterministic-compat
+RUN npm install @dimforge/rapier2d-deterministic-compat
+RUN npm install @dimforge/rapier3d-deterministic-compat
 
 
 RUN npm install @fortawesome/fontawesome-free
