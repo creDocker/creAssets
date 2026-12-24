@@ -26,7 +26,8 @@ RUN npm config list
 
 RUN npm init -y
 
-# llok for https://github.com/mar10/wunderbaum   npm install wunderbaum
+# llok for https://github.com/mar10/wunderbaum   
+RUN npm install wunderbaum
 RUN npm install jquery jquery.cookie jquery.fancytree ui-contextmenu
 # npm install popper.js  # old version # needed for bootstrap #
 RUN npm install @popperjs/core bootstrap
@@ -77,7 +78,8 @@ RUN npm list -g
 RUN npm root
 RUN npm list 
 
-#RUN ls -l -a /cre/node/
+RUN ls -l -a /cre/node/
+RUN ls -l -a /cre/node/node_modules
 RUN ls -l -a /cre/node/.npm-global
 RUN ls -l -a /cre/node/.npm-global/lib
 RUN ls -l -a /cre/node/.npm-global/lib/node_modules
