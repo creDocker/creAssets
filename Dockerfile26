@@ -80,6 +80,11 @@ RUN npm list
 
 RUN ls -l -a /cre/node/
 RUN ls -l -a /cre/node/node_modules
+RUN ls -l -a /cre/node/node_modules/@dimforge
+
+RUN ls -l -a /cre/node/node_modules/vis-data
+RUN ls -l -a /cre/node/node_modules/vis-network
+RUN ls -l -a /cre/node/node_modules/vis-timeline
 RUN ls -l -a /cre/node/.npm-global
 RUN ls -l -a /cre/node/.npm-global/lib
 RUN ls -l -a /cre/node/.npm-global/lib/node_modules
