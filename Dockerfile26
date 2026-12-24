@@ -50,7 +50,7 @@ RUN npm install javascript.util
 RUN npm install d3 c3
 RUN npm install three
 
-RUN npm @dimforge/rapier3d
+#RUN npm @dimforge/rapier3d
 
 RUN npm install @fortawesome/fontawesome-free
 #https://www.npmjs.com/package/@tweenjs/tween.js
@@ -62,6 +62,8 @@ RUN npm install openseadragon
 #new
 RUN npm install reveal.js
 
+RUN npm install vis-timeline
+RUN npm install vis-network
 
 #compile list with descriptions and links....
 
