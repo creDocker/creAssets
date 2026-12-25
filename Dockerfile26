@@ -80,11 +80,12 @@ RUN npm list
 
 RUN ls -l -a /cre/node/
 RUN ls -l -a /cre/node/node_modules
-RUN ls -l -a /cre/node/node_modules/@dimforge
+RUN ls -l -a /cre/node/node_modules/@dimforge/rapier2d-deterministic-compat
+RUN ls -l -a /cre/node/node_modules/@dimforge/rapier3d-deterministic-compat
 
-RUN ls -l -a /cre/node/node_modules/vis-data
-RUN ls -l -a /cre/node/node_modules/vis-network
-RUN ls -l -a /cre/node/node_modules/vis-timeline
+RUN ls -l -a /cre/node/node_modules/vis-data/dist
+RUN ls -l -a /cre/node/node_modules/vis-network/dist
+RUN ls -l -a /cre/node/node_modules/vis-timeline/dist
 RUN ls -l -a /cre/node/.npm-global
 RUN ls -l -a /cre/node/.npm-global/lib
 RUN ls -l -a /cre/node/.npm-global/lib/node_modules
