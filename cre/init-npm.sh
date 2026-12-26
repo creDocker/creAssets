@@ -152,6 +152,28 @@ cp -f /cre/node/node_modules/gl-transitions/*.js /cre/assets/public/gl-slideshow
 cp -f /cre/node/node_modules/gl-transitions/transitions/*.glsl /cre/assets/public/gl-slideshow/transitions
 cp -f /cre/node/node_modules/GLSlideshow/dist/*.js /cre/assets/public/gl-slideshow/js
 
+# vis-data
+if [ -f cre/node/node_modules/vis-data ]; then
+  mkdir -p cre/assets/public/vis-data/js
+  cp -f cre/node/node_modules/vis-data/standalone/umd/*.js /cre/assets/public/vis-data/js 
+fi
+
+#vis-graph
+if [ -f cre/node/node_modules/vis-graph ]; then
+  mkdir -p /cre/assets/public/vis-graph/js
+  mkdir -p /cre/assets/public/vis-graph/css
+  cp -f cre/node/node_modules/vis-graph/standalone/umd/*.js /cre/assets/public/vis-graph/js
+  cp -f cre/node/node_modules/vis-graph/styles/*.css /cre/assets/public/vis-graph/css
+fi
+
+#vis-timeline
+if [ -f cre/node/node_modules/vis-timeline ]; then
+  mkdir -p /cre/assets/public/vis-timeline/js
+  mkdir -p /cre/assets/public/vis-timeline/css
+  cp -f cre/node/node_modules/vis-timeline/standalone/umd/*.js /cre/assets/public/vis-timeline/js
+  cp -f cre/node/node_modules/vis-timeline/styles/*.css /cre/assets/public/vis-timeline/css
+fi
+
 ## reveal.js
 echo "reveal.js ??"
 ls -l /cre/node/node_modules/

@@ -86,9 +86,9 @@ RUN ls -l -a /cre/node/node_modules/@dimforge/rapier3d-deterministic-compat/dist
 RUN ls -l -a /cre/node/node_modules/vis-data/dist
 RUN ls -l -a /cre/node/node_modules/vis-data/standalone
 RUN ls -l -a /cre/node/node_modules/vis-data/declarations
-RUN ls -l -a /cre/node/node_modules/vis-network/standalone
+RUN ls -l -a /cre/node/node_modules/vis-network/standalone/umd
 RUN ls -l -a /cre/node/node_modules/vis-network/styles
-RUN ls -l -a /cre/node/node_modules/vis-timeline/standalone
+RUN ls -l -a /cre/node/node_modules/vis-timeline/standalone/umd
 RUN ls -l -a /cre/node/node_modules/vis-timeline/styles
 RUN ls -l -a /cre/node/.npm-global
 RUN ls -l -a /cre/node/.npm-global/lib
