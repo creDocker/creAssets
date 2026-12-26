@@ -1,18 +1,18 @@
-creBuild 	 2026.10
+creBuild 	 2026.12
  creUbuntu 	 22.04.5 LTS
   UbuntuName 	 jammy
   OpenSSL 3.0.2 15 Mar 2022 (Library: OpenSSL 3.0.2 15 Mar 2022)
   msmtp version 1.8.16
-  Java 	 openjdk version "17.0.20.1" 2026-08-18
+  Java 	 openjdk version "17.0.21.1" 2026-11-17
   Python3 	 Python 3.10.12
    numpy 	 2.2.6
    pandas 	 2.3.3
    Flask 	 
  creNode 	 16
-  ldd 	 ldd (Ubuntu GLIBC 2.35-0ubuntu3.15) 2.35
+  ldd 	 ldd (Ubuntu GLIBC 2.35-0ubuntu3.20) 2.35
   node 	 v16.20.2
   npm 	 8.19.4
-  sdk 	 5.23.2
+  sdk 	   5.24.1
  creAssets 	 2022.0
   └── bootstrap@5.3.9
   └── c3@0.7.20
